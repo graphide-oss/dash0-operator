@@ -98,42 +98,42 @@ jobs:
           log_dir="$(mktemp -d)"
           trap 'rm -rf "$log_dir"' EXIT
 
-          run_golangci_all() {
-            local golint_bin="$PWD/bin/golangci-lint"
-            find . -maxdepth 5 -type f -name go.mod -print0 \
-              | xargs -0 -P 8 -I {} bash -ec '
-                  dir=$(dirname "$1")
-                  cache_key=$(printf "%s" "$dir" | tr "./" "__")
-                  echo "golangci-lint: $dir"
-                  (cd "$dir" && GOLANGCI_LINT_CACHE="$HOME/.cache/golangci-lint/$cache_key" "$2" run)
-                ' _ {} "$golint_bin"
-          }
+          golint_bin="$PWD/bin/golangci-lint"
+          declare -a pids=()
+          declare -a names=()
 
-          run_shellcheck_all() {
+          names+=("golangci-lint")
+          (
+            find . -maxdepth 5 -type f -name go.mod -print0 \
+              | xargs -0 -P 8 -I {} bash -ec 'dir=$(dirname "$1"); cache_key=$(printf "%s" "$dir" | tr "./" "__"); echo "golangci-lint: $dir"; (cd "$dir" && GOLANGCI_LINT_CACHE="$HOME/.cache/golangci-lint/$cache_key" "$2" run)' _ {} "$golint_bin" # shellcheck disable=SC2016
+          ) > "$log_dir/golangci-lint.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("shellcheck-lint")
+          (
             find . -name '*.sh' \
               -not -path './images/collector/opentelemetry-collector/*' \
               -not -path './images/collector/opentelemetry-collector-contrib/*' \
               -print0 \
               | xargs -0 -P 16 -n 4 shellcheck -x
-          }
+          ) > "$log_dir/shellcheck-lint.log" 2>&1 &
+          pids+=("$!")
 
-          declare -a pids=()
-          declare -a names=()
+          names+=("static-checks")
+          make go-version-check ginkgo-suite-check internal-config-map-lint helm-chart-lint jactionlint perses-crd-version-check prometheus-crd-version-check > "$log_dir/static-checks.log" 2>&1 &
+          pids+=("$!")
 
-          start_check() {
-            local name="$1"
-            shift
-            names+=("$name")
-            "$@" > "$log_dir/${name}.log" 2>&1 &
-            pids+=("$!")
-          }
+          names+=("instrumentation-test-lint")
+          make instrumentation-test-lint > "$log_dir/instrumentation-test-lint.log" 2>&1 &
+          pids+=("$!")
 
-          start_check "golangci-lint" run_golangci_all
-          start_check "shellcheck-lint" run_shellcheck_all
-          start_check "static-checks" make go-version-check ginkgo-suite-check internal-config-map-lint helm-chart-lint jactionlint perses-crd-version-check prometheus-crd-version-check
-          start_check "instrumentation-test-lint" make instrumentation-test-lint
-          start_check "olm-bundle-check" make olm-bundle-check
-          start_check "olm-bundle-validate" make olm-bundle-validate
+          names+=("olm-bundle-check")
+          make olm-bundle-check > "$log_dir/olm-bundle-check.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("olm-bundle-validate")
+          make olm-bundle-validate > "$log_dir/olm-bundle-validate.log" 2>&1 &
+          pids+=("$!")
 
           failed=0
           for i in "${!pids[@]}"; do
@@ -193,7 +193,7 @@ jobs:
             go build -o bin/ginkgo github.com/onsi/ginkgo/v2/ginkgo
           fi
           assets_dir="$(./bin/setup-envtest use 1.34.1 --bin-dir "$PWD/bin" -p path)"
-          KUBEBUILDER_ASSETS="$assets_dir" ./bin/ginkgo run --procs=12 --race --coverprofile=cover-controller.out ./internal/controller
+          KUBEBUILDER_ASSETS="$assets_dir" ./bin/ginkgo run --procs=16 --race --coverprofile=cover-controller.out ./internal/controller
 
   verify_tests_packages:
     name: Unit Tests (Packages & Helm)
@@ -250,31 +250,47 @@ jobs:
           log_dir="$(mktemp -d)"
           trap 'rm -rf "$log_dir"' EXIT
 
-          run_root_packages() {
-            mapfile -t pkgs < <(go list ./... | grep -v -e /e2e -e '^github.com/dash0hq/dash0-operator/internal/controller$')
-            KUBEBUILDER_ASSETS="$assets_dir" go test -p 24 -race -coverprofile cover.out "${pkgs[@]}"
-          }
-
           declare -a pids=()
           declare -a names=()
 
-          start_suite() {
-            local name="$1"
-            shift
-            names+=("$name")
-            "$@" > "$log_dir/${name}.log" 2>&1 &
-            pids+=("$!")
-          }
+          names+=("operator-packages")
+          (
+            mapfile -t pkgs < <(go list ./... | grep -v -e /e2e -e '^github.com/dash0hq/dash0-operator/internal/controller$')
+            KUBEBUILDER_ASSETS="$assets_dir" go test -p 24 -race -coverprofile cover.out "${pkgs[@]}"
+          ) > "$log_dir/operator-packages.log" 2>&1 &
+          pids+=("$!")
 
-          start_suite "operator-packages" run_root_packages
-          start_suite "common-package" go test -race github.com/dash0hq/dash0-operator/images/pkg/common
-          start_suite "nodeuid-package" bash -ec 'cd images/pkg/nodeuid && go test -race ./...'
-          start_suite "agent0-connector" bash -ec 'cd images/agent0-connector/src && go test -race ./...'
-          start_suite "collector-telemetry" bash -ec 'cd images/collector/src/telemetry && go test -race ./...'
-          start_suite "configreloader" bash -ec 'cd images/configreloader/src && go test -race ./...'
-          start_suite "debuginfo-proxy" bash -ec 'cd images/debuginfo-proxy/src && go test -race ./...'
-          start_suite "filelog-offset-sync" bash -ec 'cd images/filelogoffsetsync/src && go test -race ./...'
-          start_suite "helm-unit-tests" bash -ec 'cd helm-chart/dash0-operator && helm unittest -f "tests/**/*.yaml" .'
+          names+=("common-package")
+          go test -race github.com/dash0hq/dash0-operator/images/pkg/common > "$log_dir/common-package.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("nodeuid-package")
+          (cd images/pkg/nodeuid && go test -race ./...) > "$log_dir/nodeuid-package.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("agent0-connector")
+          (cd images/agent0-connector/src && go test -race ./...) > "$log_dir/agent0-connector.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("collector-telemetry")
+          (cd images/collector/src/telemetry && go test -race ./...) > "$log_dir/collector-telemetry.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("configreloader")
+          (cd images/configreloader/src && go test -race ./...) > "$log_dir/configreloader.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("debuginfo-proxy")
+          (cd images/debuginfo-proxy/src && go test -race ./...) > "$log_dir/debuginfo-proxy.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("filelog-offset-sync")
+          (cd images/filelogoffsetsync/src && go test -race ./...) > "$log_dir/filelog-offset-sync.log" 2>&1 &
+          pids+=("$!")
+
+          names+=("helm-unit-tests")
+          (cd helm-chart/dash0-operator && helm unittest -f "tests/**/*.yaml" .) > "$log_dir/helm-unit-tests.log" 2>&1 &
+          pids+=("$!")
 
           failed=0
           for i in "${!pids[@]}"; do
@@ -301,7 +317,7 @@ jobs:
 
   collector_configs_validation:
     name: Collector Configuration Validation
-    runs-on: graphide-linux-x64-16
+    runs-on: graphide-linux-x64-32
     needs: check_for_successful_builds_for_same_commit
     if: always() && needs.check_for_successful_builds_for_same_commit.outputs.should_skip != 'true'
     timeout-minutes: 20
