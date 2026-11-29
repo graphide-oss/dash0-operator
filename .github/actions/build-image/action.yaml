@@ -24,6 +24,14 @@ inputs:
     description: "path to dockerfile, defaults to ${context}/Dockerfile"
     required: false
     default: ''
+  setupBuildx:
+    description: "whether to set up docker buildx in this action"
+    required: false
+    default: 'true'
+  loginRegistry:
+    description: "whether to login to ghcr.io in this action"
+    required: false
+    default: 'true'
 
 outputs:
   digest:
@@ -35,9 +43,11 @@ runs:
   steps:
 
     - name: set up docker buildx
+      if: ${{ inputs.setupBuildx == 'true' }}
       uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
 
     - name: login to GitHub container registry
+      if: ${{ inputs.loginRegistry == 'true' }}
       uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772
       with:
         registry: ghcr.io

@@ -9,3 +9,12 @@ self-hosted-runner:
   labels:
     - depot-ubuntu-24.04-4
     - depot-ubuntu-24.04-arm-4
+    - graphide-linux-x64-2
+    - graphide-linux-x64-4
+    - graphide-linux-x64-8
+    - graphide-linux-x64-16
+    - graphide-linux-x64-32
+    - graphide-linux-arm64-2
+    - graphide-linux-arm64-4
+    - graphide-linux-arm64-8
+    - graphide-linux-arm64-16

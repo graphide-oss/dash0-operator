@@ -59,7 +59,7 @@ on:
 jobs:
   sync-docs:
     name: Synchronize operator docs to dash0.com/docs
-    runs-on: ubuntu-latest
+    runs-on: graphide-linux-x64-4
     timeout-minutes: 10
     permissions:
       contents: read
