@@ -104,8 +104,9 @@ jobs:
 
           names+=("golangci-lint")
           (
+            # shellcheck disable=SC2016
             find . -maxdepth 5 -type f -name go.mod -print0 \
-              | xargs -0 -P 8 -I {} bash -ec 'dir=$(dirname "$1"); cache_key=$(printf "%s" "$dir" | tr "./" "__"); echo "golangci-lint: $dir"; (cd "$dir" && GOLANGCI_LINT_CACHE="$HOME/.cache/golangci-lint/$cache_key" "$2" run)' _ {} "$golint_bin" # shellcheck disable=SC2016
+              | xargs -0 -P 8 -I {} bash -ec 'dir=$(dirname "$1"); cache_key=$(printf "%s" "$dir" | tr "./" "__"); echo "golangci-lint: $dir"; (cd "$dir" && GOLANGCI_LINT_CACHE="$HOME/.cache/golangci-lint/$cache_key" "$2" run)' _ {} "$golint_bin"
           ) > "$log_dir/golangci-lint.log" 2>&1 &
           pids+=("$!")
 
